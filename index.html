@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0918">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>مسرح</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:#0a0918}
+  body{
+    position:fixed;inset:0;
+    font-family:"Tahoma","Segoe UI","Noto Sans Arabic","Noto Naskh Arabic",Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:manipulation;
+    color:#ffe9a8;
+  }
+  canvas{position:fixed;top:0;left:0;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+
+  #banner{
+    position:fixed;left:50%;transform:translateX(-50%);
+    top:12.5vh;
+    display:flex;align-items:center;gap:.4em;
+    padding:.12em .72em .2em;
+    border:2px solid #ffd45e;border-radius:.3em;
+    background:linear-gradient(180deg,rgba(126,16,40,.94),rgba(58,6,20,.94));
+    box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 20px rgba(255,90,150,.42),inset 0 0 14px rgba(255,210,120,.22);
+    color:#ffe9a8;
+    font-size:clamp(22px,7.4vw,42px);
+    font-weight:700;line-height:1.25;
+    letter-spacing:.01em;
+    text-shadow:0 0 10px rgba(255,200,90,.85),0 2px 0 #4a0616;
+    white-space:nowrap;pointer-events:none;
+    animation:floaty 3.6s ease-in-out infinite;
+  }
+  #banner .hh{color:#ff5f9e;font-size:.72em;text-shadow:0 0 9px rgba(255,60,140,.95)}
+  #banner .hm{color:#ffd45e;font-size:.92em;text-shadow:0 0 12px rgba(255,190,80,.9)}
+  @keyframes floaty{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}
+
+  #hint{
+    position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 80px);
+    font-size:15px;color:#ffe4ef;white-space:nowrap;
+    padding:5px 14px;border-radius:999px;
+    background:rgba(10,6,20,.55);
+    text-shadow:0 2px 6px rgba(0,0,0,.9);
+    transition:opacity .5s ease;pointer-events:none;
+  }
+  #hint.gone{opacity:0}
+
+  #bar{
+    position:fixed;left:0;right:0;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 16px);
+    display:flex;justify-content:center;gap:12px;padding:0 16px;
+  }
+  button{
+    font-family:inherit;font-size:16px;font-weight:700;color:#ffe9a8;
+    background:linear-gradient(180deg,#8e1730,#5a0a1e);
+    border:2px solid #ffd45e;border-radius:999px;
+    padding:10px 18px;cursor:pointer;
+    box-shadow:0 3px 0 rgba(0,0,0,.5),0 0 14px rgba(255,90,150,.22);
+    -webkit-appearance:none;appearance:none;
+    display:flex;align-items:center;gap:.4em;
+    transition:opacity .2s ease,filter .2s ease;
+  }
+  button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.5)}
+  button.off{opacity:.6;filter:grayscale(.4)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="banner"><span class="hh">♥</span><span class="hm">♥</span><span class="hh">♥</span></div>
+<div id="hint">دوس على المسرح عشان ترقص</div>
+<div id="bar">
+  <button id="bMusic" aria-label="تشغيل أو إيقاف الموسيقى">موسيقى</button>
+  <button id="bDance" aria-label="تشغيل أو إيقاف الرقص">ارقصي</button>
+</div>
+<script>
+(function(){
+  'use strict';
+
+  /* ------------------------------------------------------------------ *
+   *  canvas + pixel grid
+   * ------------------------------------------------------------------ */
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var DPR = Math.min(window.devicePixelRatio || 1, 3);
+  var W = 180, H = 320, S = 4;
+  var L = {};
+
+  function layout(){
+    L.rodY       = Math.round(H * 0.012);
+    L.valanceH   = Math.max(10, Math.round(H * 0.052));
+    L.stageTop   = L.rodY + L.valanceH;
+    L.stageFloor = Math.round(H * 0.665);
+    L.stageFront = Math.max(10, Math.round(H * 0.034));
+    L.guestFloor = Math.round(H * 0.855);
+    L.curtainW   = Math.round(W * 0.175);
+    L.girlH      = Math.max(38, Math.round(H * 0.165));
+    L.guestH     = Math.max(16, Math.round(H * 0.070));
+    L.barY       = L.guestFloor - Math.round(H * 0.012);
+  }
+
+  var stars = [];
+  function makeStars(){
+    stars = [];
+    var n = Math.round(W * H / 1400);
+    for (var i = 0; i < n; i++){
+      stars.push({
+        x: Math.floor(Math.random() * W),
+        y: Math.floor(Math.random() * (L.stageTop + (H - L.guestFloor))),
+        p: Math.random() * 6.283,
+        s: Math.random() < 0.22 ? 2 : 1
+      });
+    }
+  }
+
+  function resize(){
+    var vw = window.innerWidth, vh = window.innerHeight;
+    S = Math.max(2, Math.floor(vw * DPR / 180));
+    W = Math.round(vw * DPR / S);
+    H = Math.round(vh * DPR / S);
+    canvas.width = W * S;
+    canvas.height = H * S;
+    canvas.style.width = (W * S / DPR) + 'px';
+    canvas.style.height = (H * S / DPR) + 'px';
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    layout();
+    makeStars();
+    draw(nowSec());
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  palette
+   * ------------------------------------------------------------------ */
+  var C = {
+    night:   '#0a0918',
+    grid:    '#141231',
+    star:    '#8f9bd6',
+    starHot: '#fff4c4',
+    backA:   '#2e0713',
+    backB:   '#140209',
+    curtA:   '#96203a',
+    curtB:   '#7a1a30',
+    curtC:   '#b92443',
+    gold:    '#ffd45e',
+    goldD:   '#c99a2e',
+    wood:    '#8a5230',
+    woodD:   '#63381f',
+    woodL:   '#c98b4b',
+    woodF:   '#7a4326',
+    skin:    '#f2c6a0',
+    skinD:   '#d9a37c',
+    hair:    '#2b1a2e',
+    hairL:   '#3d2740',
+    dress:   '#ff4f9a',
+    dressD:  '#d92b78',
+    dressL:  '#ff9ecb',
+    shoe:    '#3a2340',
+    eye:     '#241428'
+  };
+
+  /* ------------------------------------------------------------------ *
+   *  tiny pixel helpers
+   * ------------------------------------------------------------------ */
+  function rect(x, y, w, h, col){
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function pxLine(x0, y0, x1, y1, col, th){
+    x0 = Math.round(x0); y0 = Math.round(y0);
+    x1 = Math.round(x1); y1 = Math.round(y1);
+    th = th || 2;
+    var dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+    var sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    var err = dx - dy, x = x0, y = y0, guard = 0;
+    ctx.fillStyle = col;
+    while (guard++ < 200){
+      ctx.fillRect(x, y, th, th);
+      if (x === x1 && y === y1) break;
+      var e2 = 2 * err;
+      if (e2 > -dy){ err -= dy; x += sx; }
+      if (e2 <  dx){ err += dx; y += sy; }
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  scene
+   * ------------------------------------------------------------------ */
+  function drawSky(t){
+    ctx.fillStyle = C.night;
+    ctx.fillRect(0, 0, W, H);
+
+    // faint room grid
+    ctx.fillStyle = C.grid;
+    var gs = 14, x, y;
+    for (x = 0; x < W; x += gs) ctx.fillRect(x, 0, 1, H);
+    for (y = 0; y < H; y += gs) ctx.fillRect(0, y, W, 1);
+
+    // twinkling stars
+    for (var i = 0; i < stars.length; i++){
+      var st = stars[i];
+      var tw = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.1 + st.p));
+      ctx.globalAlpha = tw;
+      rect(st.x, st.y, st.s, st.s, tw > 0.85 ? C.starHot : C.star);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawBackdrop(t){
+    var x0 = Math.round(W * 0.09), x1 = W - x0;
+    var top = L.stageTop, bot = L.stageFloor;
+
+    var g = ctx.createLinearGradient(0, top, 0, bot);
+    g.addColorStop(0, '#0b0a20');
+    g.addColorStop(0.55, '#131032');
+    g.addColorStop(1, '#1c1544');
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, top, x1 - x0, bot - top);
+
+    // stars inside the opening
+    for (var i = 0; i < stars.length; i++){
+      var st = stars[i];
+      if (st.x < x0 + 2 || st.x > x1 - 2 || st.y < top + 2 || st.y > bot - 4) continue;
+      var tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 1.1 + st.p));
+      ctx.globalAlpha = tw;
+      rect(st.x, st.y, st.s, st.s, tw > 0.85 ? C.starHot : C.star);
+      ctx.globalAlpha = 1;
+    }
+
+    // warm glow behind the dancer
+    var gy = bot - L.girlH * 0.55;
+    var rg = ctx.createRadialGradient(W / 2, gy, 2, W / 2, gy, L.girlH * 1.7);
+    rg.addColorStop(0, 'rgba(255,186,120,0.20)');
+    rg.addColorStop(1, 'rgba(255,186,120,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(x0, top, x1 - x0, bot - top);
+  }
+
+  function drawSpotlights(t){
+    var topY = L.stageTop;
+    var botY = L.stageFloor + 4;
+    var sway = Math.sin(t * 0.7) * (W * 0.03);
+
+    var beams = [
+      { x: L.curtainW * 0.55, tx: W * 0.40 + sway },
+      { x: W - L.curtainW * 0.55, tx: W * 0.60 - sway }
+    ];
+
+    for (var i = 0; i < beams.length; i++){
+      var b = beams[i];
+      var grad = ctx.createLinearGradient(0, topY, 0, botY);
+      grad.addColorStop(0, 'rgba(255,236,164,0.40)');
+      grad.addColorStop(0.55, 'rgba(255,222,150,0.15)');
+      grad.addColorStop(1, 'rgba(255,214,140,0.03)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(b.x - 2, topY);
+      ctx.lineTo(b.x + 2, topY);
+      ctx.lineTo(b.tx + W * 0.15, botY);
+      ctx.lineTo(b.tx - W * 0.15, botY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // warm pool on the floor
+    ctx.globalAlpha = 0.18 + 0.05 * Math.sin(t * 2);
+    ctx.fillStyle = '#fff3c0';
+    ctx.beginPath();
+    ctx.ellipse(W / 2, L.stageFloor + 1, W * 0.22, 5, 0, 0, 6.2832);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawStageFloor(){
+    var y = L.stageFloor;
+    // top surface of the stage
+    rect(0, y, W, 4, C.woodL);
+    rect(0, y + 4, W, 1, C.wood);
+    // front face
+    var fy = y + 5;
+    rect(0, fy, W, L.stageFront, '#4a2817');
+    for (var x = 0; x < W; x += 11){
+      rect(x, fy, 1, L.stageFront, '#351c10');
+    }
+    // gold lip
+    rect(0, fy - 1, W, 1, C.gold);
+    rect(0, fy + L.stageFront - 1, W, 1, C.goldD);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  the dancer
+   * ------------------------------------------------------------------ */
+  function drawGirl(cx, feetY, t, dancing, beat){
+    cx = Math.round(cx);
+    var h = L.girlH;
+
+    ctx.globalAlpha = 0.30;
+    ctx.fillStyle = '#1a0208';
+    ctx.beginPath();
+    ctx.ellipse(cx, feetY + 1, h * 0.20, Math.max(1.5, h * 0.045), 0, 0, 6.2832);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    var bob = dancing
+      ? Math.round(Math.abs(Math.sin(beat * Math.PI)) * -2)
+      : Math.round(Math.sin(t * 1.7) * 0.6);
+    var y = Math.round(feetY + bob);
+
+    var headH  = Math.max(6, Math.round(h * 0.19));
+    var headW  = Math.max(6, Math.round(h * 0.17));
+    var legH   = Math.max(7, Math.round(h * 0.21));
+    var skirtH = Math.max(9, Math.round(h * 0.30));
+    var torsoH = Math.max(7, Math.round(h * 0.17));
+
+    var hipY    = y - legH - skirtH;
+    var shoY    = hipY - torsoH;
+    var headTop = shoY - headH - 1;
+    var torsoW  = Math.max(5, Math.round(headW * 0.86));
+
+    // hair falling behind the shoulders
+    rect(cx - Math.round(headW * 0.62), headTop + 2,
+         Math.round(headW * 1.24), Math.round(h * 0.30), C.hair);
+
+    // legs
+    var legW = Math.max(2, Math.round(h * 0.05));
+    var gap  = Math.max(1, Math.round(h * 0.035));
+    rect(cx - Math.round(gap / 2) - legW, y - legH, legW, legH, C.skinD);
+    rect(cx + Math.round(gap / 2),        y - legH, legW, legH, C.skinD);
+
+    // shoes
+    rect(cx - Math.round(gap / 2) - legW - 1, y - 2, legW + 1, 2, C.shoe);
+    rect(cx + Math.round(gap / 2),            y - 2, legW + 1, 2, C.shoe);
+
+    // skirt with ruffle bands and a little sway
+    var sTop = Math.max(6, Math.round(headW * 0.95));
+    var sBot = Math.max(10, Math.round(h * 0.34));
+    var sway = dancing ? Math.sin(beat * Math.PI * 0.5) * (h * 0.05) : 0;
+    for (var i = 0; i < skirtH; i++){
+      var p  = i / Math.max(1, skirtH - 1);
+      var w  = Math.round(sTop + (sBot - sTop) * p);
+      var ox = Math.round(sway * p);
+      rect(cx - Math.round(w / 2) + ox, hipY + i, w, 1,
+           (Math.floor(i / 3) % 2) ? C.dressD : C.dress);
+    }
+    // skirt hem highlight
+    rect(cx - Math.round(sBot / 2) + Math.round(sway), hipY + skirtH - 1, sBot, 1, C.dressL);
+
+    // bodice
+    rect(cx - Math.round(torsoW / 2), shoY, torsoW, torsoH, C.dress);
+    rect(cx - Math.round(torsoW / 2), shoY + torsoH - 2, torsoW, 2, C.dressD);
+    rect(cx - Math.round(torsoW / 2) + 1, shoY + 1, 1, Math.max(2, torsoH - 3), C.dressL);
+
+    // arms
+    var armW = Math.max(2, Math.round(h * 0.045));
+    var shY  = shoY + Math.max(2, Math.round(torsoH * 0.18));
+    var shL  = cx - Math.round(torsoW / 2);
+    var shR  = cx + Math.round(torsoW / 2);
+
+    var pose = 0;
+    if (dancing) pose = Math.floor(beat * 2) % 5;
+
+    var hx, hy, hx2, hy2;
+    if (pose === 0){                       // hands down
+      hx = shL - h * 0.06;  hy = shY + h * 0.24;
+      hx2 = shR + h * 0.06; hy2 = shY + h * 0.24;
+    } else if (pose === 1){                // both up
+      hx = shL - h * 0.09;  hy = shY - h * 0.16;
+      hx2 = shR + h * 0.09; hy2 = shY - h * 0.16;
+    } else if (pose === 2){                // arms out
+      hx = shL - h * 0.17;  hy = shY + h * 0.03;
+      hx2 = shR + h * 0.17; hy2 = shY + h * 0.03;
+    } else if (pose === 3){                // one up, one out
+      hx = shL - h * 0.04;  hy = shY - h * 0.18;
+      hx2 = shR + h * 0.17; hy2 = shY + h * 0.02;
+    } else {                               // hands on hips
+      hx = shL - h * 0.10;  hy = shY + h * 0.13;
+      hx2 = shR + h * 0.10; hy2 = shY + h * 0.13;
+    }
+    pxLine(shL, shY, hx,  hy,  C.skin, armW);
+    pxLine(shR, shY, hx2, hy2, C.skin, armW);
+
+    // head
+    rect(cx - Math.round(headW / 2), headTop, headW, headH, C.skin);
+    rect(cx - Math.round(headW / 2) - 1, headTop - 1,
+         headW + 2, Math.max(2, Math.round(headH * 0.32)), C.hair);
+    rect(cx - Math.round(headW / 2) - 1, headTop, 1, Math.round(headH * 0.85), C.hair);
+    rect(cx + Math.round(headW / 2),     headTop, 1, Math.round(headH * 0.85), C.hair);
+
+    // eyes
+    var eyeY = headTop + Math.round(headH * 0.56);
+    if (dancing){
+      rect(cx - Math.round(headW * 0.30), eyeY, 2, 1, C.eye);
+      rect(cx + Math.round(headW * 0.30) - 1, eyeY, 2, 1, C.eye);
+    } else {
+      rect(cx - Math.round(headW * 0.30), eyeY, 1, 2, C.eye);
+      rect(cx + Math.round(headW * 0.30), eyeY, 1, 2, C.eye);
+    }
+    // blush
+    ctx.globalAlpha = 0.55;
+    rect(cx - Math.round(headW * 0.42), eyeY + 1, 1, 1, C.dressL);
+    rect(cx + Math.round(headW * 0.36), eyeY + 1, 1, 1, C.dressL);
+    ctx.globalAlpha = 1;
+
+    // little gold tiara
+    rect(cx - Math.round(headW * 0.32), headTop - 3, Math.round(headW * 0.64), 2, C.gold);
+    rect(cx - 1, headTop - 4, 2, 1, C.gold);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  guests
+   * ------------------------------------------------------------------ */
+  var GUESTS = [
+    { x: 0.06, shirt: '#4fb3e8', hair: '#2b1a2e', pants: '#2b3a5c', skin: C.skin },
+    { x: 0.19, shirt: '#7bd45e', hair: '#5a3a1e', pants: '#3a2b4a', skin: '#e8b98f' },
+    { x: 0.32, shirt: '#ffb347', hair: '#1e1a2b', pants: '#243040', skin: C.skin },
+    { x: 0.45, shirt: '#ffd166', hair: '#4a2418', pants: '#2b3a5c', skin: '#e8b98f' },
+    { x: 0.60, shirt: '#c77dff', hair: '#2b1a2e', pants: '#3a2b4a', skin: C.skin },
+    { x: 0.73, shirt: '#ff6b6b', hair: '#1e1a2b', pants: '#243040', skin: '#e8b98f' },
+    { x: 0.87, shirt: '#4fd1c5', hair: '#5a3a1e', pants: '#2b3a5c', skin: C.skin }
+  ];
+
+  function drawGuest(g, feetY, t, dancing, beat, i){
+    var h = L.guestH;
+    var x = Math.round(W * g.x);
+    var bounce = dancing
+      ? Math.round(Math.abs(Math.sin(beat * Math.PI + i * 0.7)) * -2)
+      : Math.round(Math.sin(t * 1.3 + i) * 0.6);
+    var y = Math.round(feetY + bounce);
+
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = '#05030c';
+    ctx.beginPath();
+    ctx.ellipse(x, feetY, h * 0.26, Math.max(1, h * 0.05), 0, 0, 6.2832);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    var headH = Math.max(4, Math.round(h * 0.34));
+    var headW = Math.max(4, Math.round(h * 0.30));
+    var bodyH = Math.max(5, Math.round(h * 0.40));
+    var legH  = Math.max(3, h - headH - bodyH);
+    var bodyTop = y - legH - bodyH;
+    var bodyW = Math.max(6, Math.round(h * 0.42));
+
+    rect(x - 2, y - legH, 2, legH, g.pants);
+    rect(x + 1, y - legH, 2, legH, g.pants);
+    rect(x - Math.round(bodyW / 2), bodyTop, bodyW, bodyH, g.shirt);
+    rect(x - Math.round(bodyW / 2) - 1, bodyTop + 1, 1, bodyH - 2, g.shirt);
+    rect(x + Math.round(bodyW / 2),     bodyTop + 1, 1, bodyH - 2, g.shirt);
+    rect(x - Math.round(headW / 2), bodyTop - headH, headW, headH, g.skin);
+    rect(x - Math.round(headW / 2), bodyTop - headH, headW, Math.max(2, Math.round(headH * 0.42)), g.hair);
+    var ey = bodyTop - headH + Math.round(headH * 0.58);
+    rect(x - 2, ey, 1, 1, C.eye);
+    rect(x + 1, ey, 1, 1, C.eye);
+  }
+
+  function drawCrowd(t, dancing, beat){
+    var fy = L.stageFloor + 5 + L.stageFront;
+    var g2 = ctx.createLinearGradient(0, fy, 0, L.barY);
+    g2.addColorStop(0, '#0c0a1e');
+    g2.addColorStop(1, '#151030');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, fy, W, L.barY - fy);
+
+    for (var i = 0; i < GUESTS.length; i++){
+      drawGuest(GUESTS[i], L.guestFloor, t, dancing, beat, i);
+    }
+    // wooden bar in front
+    rect(0, L.barY, W, H - L.barY, C.woodD);
+    rect(0, L.barY, W, 3, C.wood);
+    rect(0, L.barY, W, 1, C.goldD);
+    for (var x = 0; x < W; x += 12){
+      rect(x, L.barY + 3, 1, H - L.barY, '#5c3018');
+    }
+    rect(0, L.barY + 4, W, 1, '#4a2412');
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  curtains
+   * ------------------------------------------------------------------ */
+  function drawCurtains(){
+    var top = L.stageTop;
+    var bot = L.stageFloor + 2;
+    var cw = L.curtainW;
+    var rows = bot - top;
+
+    for (var side = 0; side < 2; side++){
+      for (var r = 0; r < rows; r++){
+        var p = r / Math.max(1, rows - 1);
+        var d = p - 0.45;
+        var extra = (d * d) / 0.3025;               // 0 at the tie, 1 at the ends
+        var wid = Math.round(cw * (0.50 + 0.50 * extra));
+        var y = top + r;
+        for (var i = 0; i < wid; i++){
+          var xx = (side === 0) ? i : (W - 1 - i);
+          var fold = i % 8;
+          var col = fold < 3 ? C.curtC : (fold < 6 ? C.curtA : C.curtB);
+          ctx.fillStyle = col;
+          ctx.fillRect(xx, y, 1, 1);
+        }
+        // inner edge shadow + a lit fold just inside it
+        var edge = (side === 0) ? wid : (W - 1 - wid);
+        rect(edge, y, 1, 1, '#3d0712');
+        var lit = (side === 0) ? wid - 2 : (W - 1 - wid + 2);
+        if (wid > 3) rect(lit, y, 1, 1, '#c93a58');
+        // fabric darkens toward the stage floor
+        if (p > 0.72){
+          ctx.globalAlpha = Math.min(0.35, (p - 0.72) * 1.2);
+          ctx.fillStyle = '#2a0510';
+          ctx.fillRect((side === 0) ? 0 : W - wid, y, wid, 1);
+          ctx.globalAlpha = 1;
+        }
+      }
+      // gold tieback sitting on the gathered curtain
+      var tieY = top + Math.round(rows * 0.45);
+      var tieW = Math.round(cw * 0.50);
+      var tx = (side === 0) ? 0 : W - tieW;
+      rect(tx, tieY, tieW, 2, C.gold);
+      rect(tx, tieY + 2, tieW, 1, C.goldD);
+      var txx = (side === 0) ? tieW - 2 : W - tieW;
+      rect(txx, tieY + 3, 2, 5, C.goldD);
+      rect(txx, tieY + 8, 2, 1, C.gold);
+    }
+
+    // valance across the top
+    rect(0, L.rodY, W, L.valanceH, C.curtA);
+    for (var x = 0; x < W; x++){
+      var f = x % 8;
+      rect(x, L.rodY, 1, L.valanceH, f < 3 ? C.curtC : (f < 6 ? C.curtA : C.curtB));
+    }
+    // scalloped hem hanging into the opening
+    var half = 5, sw = half * 2;
+    for (var sx = 0; sx < W; sx += sw){
+      for (var k = 0; k < sw; k++){
+        var dd = Math.round(Math.sqrt(Math.max(0, half * half - (k - half) * (k - half))));
+        var f2 = (sx + k) % 8;
+        rect(sx + k, L.stageTop, 1, dd + 1, f2 < 3 ? C.curtC : (f2 < 6 ? C.curtA : C.curtB));
+      }
+      // gold fringe under each scallop
+      rect(sx + half, L.stageTop + half, 1, 1, C.gold);
+      rect(sx + half - 2, L.stageTop + half - 1, 1, 1, C.goldD);
+      rect(sx + half + 2, L.stageTop + half - 1, 1, 1, C.goldD);
+    }
+    rect(0, L.rodY, W, 2, C.gold);
+    rect(0, L.rodY + 2, W, 1, C.goldD);
+    // rod caps
+    rect(0, L.rodY - 2, 3, 4, C.goldD);
+    rect(W - 3, L.rodY - 2, 3, 4, C.goldD);
+  }
+
+  function pxCircle(cx, cy, r, col){
+    ctx.fillStyle = col;
+    for (var dy = -r; dy <= r; dy++){
+      var dx = Math.round(Math.sqrt(Math.max(0, r * r - dy * dy)));
+      ctx.fillRect(Math.round(cx - dx), Math.round(cy + dy), dx * 2 + 1, 1);
+    }
+  }
+
+  function drawSpeakers(){
+    var h = Math.round(H * 0.095), w = Math.round(h * 0.62);
+    var x = 1, y = L.guestFloor - h;
+    rect(x, y, w, h, '#241c30');
+    rect(x, y, w, 1, '#3d3050');
+    rect(x, y, 1, h, '#3d3050');
+    var cx = x + Math.round(w / 2);
+    pxCircle(cx, y + Math.round(h * 0.34), Math.round(w * 0.36), '#0b0812');
+    pxCircle(cx, y + Math.round(h * 0.34), Math.round(w * 0.24), '#2c2340');
+    pxCircle(cx, y + Math.round(h * 0.34), 1, '#0b0812');
+    pxCircle(cx, y + Math.round(h * 0.72), Math.round(w * 0.22), '#0b0812');
+    pxCircle(cx, y + Math.round(h * 0.72), Math.round(w * 0.13), '#2c2340');
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  particles
+   * ------------------------------------------------------------------ */
+  var parts = [];
+  var HEART = [
+    '.XX.XX.',
+    'XXXXXXX',
+    'XXXXXXX',
+    '.XXXXX.',
+    '..XXX..',
+    '...X...'
+  ];
+
+  function spawnHeart(){
+    parts.push({
+      kind: 'heart',
+      x: W / 2 + (Math.random() - 0.5) * W * 0.55,
+      y: L.stageFloor - L.girlH * (1.05 + Math.random() * 0.35),
+      vy: -0.18 - Math.random() * 0.18,
+      vx: (Math.random() - 0.5) * 0.12,
+      life: 0,
+      max: 140 + Math.random() * 60,
+      col: Math.random() < 0.65 ? '#ff5f9e' : '#ffd45e'
+    });
+  }
+  function spawnSpark(){
+    parts.push({
+      kind: 'spark',
+      x: Math.random() * W,
+      y: L.stageFloor - Math.random() * L.girlH * 1.6,
+      vy: -0.08 - Math.random() * 0.1,
+      vx: (Math.random() - 0.5) * 0.06,
+      life: 0,
+      max: 60 + Math.random() * 50,
+      col: Math.random() < 0.6 ? '#ffe9a8' : '#ffffff'
+    });
+  }
+
+  function drawParts(){
+    for (var i = parts.length - 1; i >= 0; i--){
+      var p = parts[i];
+      p.x += p.vx; p.y += p.vy; p.life++;
+      var a = 1 - p.life / p.max;
+      if (a <= 0){ parts.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.max(0, Math.min(1, a));
+      if (p.kind === 'heart'){
+        var k = 2;
+        for (var r = 0; r < HEART.length; r++){
+          for (var c = 0; c < HEART[r].length; c++){
+            if (HEART[r].charAt(c) === 'X'){
+              ctx.fillStyle = p.col;
+              ctx.fillRect(Math.round(p.x) + c * k, Math.round(p.y) + r * k, k, k);
+            }
+          }
+        }
+      } else {
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  music (WebAudio, everything synthesised)
+   * ------------------------------------------------------------------ */
+  var BPM = 96;
+  var actx = null, master = null, schedTimer = null;
+  var nextNote = 0, stepIdx = 0;
+  var musicWanted = false;
+
+  var N = {
+    D3: 146.83, G2: 98.00, A2: 110.00, Bb2: 116.54, F2: 87.31,
+    D4: 293.66, Eb4: 311.13, Fs4: 369.99, G4: 392.00, A4: 440.00,
+    Bb4: 466.16, C5: 523.25, D5: 587.33
+  };
+  var MEL = [
+    'D4','A4','Bb4','A4','G4','Fs4','G4','A4',
+    'Bb4','A4','G4','Fs4','Eb4','Fs4','G4',null,
+    'D4','A4','Bb4','A4','G4','Fs4','G4','A4',
+    'C5','Bb4','A4','G4','Fs4','Eb4','D4',null
+  ];
+  var BASS = ['D3','D3','Bb2','A2'];
+
+  function initAudio(){
+    if (actx) return true;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      actx = new AC();
+      master = actx.createGain();
+      master.gain.value = 0;
+      master.connect(actx.destination);
+      return true;
+    } catch (e){ return false; }
+  }
+
+  function noiseBuffer(){
+    var len = Math.floor(actx.sampleRate * 0.2);
+    var buf = actx.createBuffer(1, len, actx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+  var noiseBuf = null;
+
+  function note(freq, time, dur, type, vol, detune){
+    var o = actx.createOscillator();
+    var g = actx.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, time);
+    if (detune) o.detune.setValueAtTime(detune, time);
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.exponentialRampToValueAtTime(vol, time + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    o.connect(g); g.connect(master);
+    o.start(time); o.stop(time + dur + 0.02);
+  }
+
+  function kick(time){
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(130, time);
+    o.frequency.exponentialRampToValueAtTime(45, time + 0.12);
+    g.gain.setValueAtTime(0.5, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
+    o.connect(g); g.connect(master);
+    o.start(time); o.stop(time + 0.16);
+  }
+
+  function hat(time, vol){
+    if (!noiseBuf) noiseBuf = noiseBuffer();
+    var s = actx.createBufferSource();
+    var hp = actx.createBiquadFilter();
+    var g = actx.createGain();
+    s.buffer = noiseBuf;
+    hp.type = 'highpass';
+    hp.frequency.value = 7000;
+    g.gain.setValueAtTime(vol, time);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    s.connect(hp); hp.connect(g); g.connect(master);
+    s.start(time); s.stop(time + 0.06);
+  }
+
+  function scheduleStep(i, time){
+    var eighth = 60 / BPM / 2;
+    var m = MEL[i % 32];
+    if (m) {
+      note(N[m], time, eighth * 1.35, 'square', 0.10);
+      note(N[m] / 2, time, eighth * 1.2, 'triangle', 0.09);
+    }
+    if (i % 8 === 0){
+      var b = BASS[Math.floor(i / 8) % 4];
+      note(N[b], time, eighth * 3.2, 'triangle', 0.22);
+      note(N[b] * 2, time, eighth * 1.6, 'sine', 0.06);
+    }
+    if (i % 4 === 0) kick(time);
+    if (i % 2 === 1) hat(time, 0.055);
+    if (i % 8 === 6) hat(time, 0.035);
+  }
+
+  function scheduler(){
+    if (!actx) return;
+    var eighth = 60 / BPM / 2;
+    while (nextNote < actx.currentTime + 0.2){
+      scheduleStep(stepIdx, nextNote);
+      stepIdx = (stepIdx + 1) % 32;
+      nextNote += eighth;
+    }
+  }
+
+  function startMusic(){
+    if (!initAudio()) return false;
+    if (actx.state === 'suspended') actx.resume();
+    musicWanted = true;
+    if (!schedTimer){
+      nextNote = actx.currentTime + 0.08;
+      stepIdx = 0;
+      schedTimer = setInterval(scheduler, 25);
+    }
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), actx.currentTime);
+    master.gain.linearRampToValueAtTime(0.9, actx.currentTime + 0.6);
+    return true;
+  }
+
+  function stopMusic(){
+    musicWanted = false;
+    if (!actx) return;
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setValueAtTime(master.gain.value, actx.currentTime);
+    master.gain.linearRampToValueAtTime(0.0001, actx.currentTime + 0.35);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  state + loop
+   * ------------------------------------------------------------------ */
+  var dancing = false;
+  var lastHeart = 0;
+  var t0 = performance.now();
+
+  var elHint = document.getElementById('hint');
+  var bMusic = document.getElementById('bMusic');
+  var bDance = document.getElementById('bDance');
+
+  function setDancing(v){
+    dancing = v;
+    bDance.classList.toggle('off', !dancing);
+    elHint.textContent = dancing ? 'دوس تاني عشان تقف' : 'دوس على المسرح عشان ترقص';
+    if (dancing) elHint.classList.add('gone');
+    else elHint.classList.remove('gone');
+    if (dancing){
+      if (!musicWanted) startMusic();
+      bMusic.classList.remove('off');
+      for (var i = 0; i < 6; i++) spawnHeart();
+    }
+  }
+
+  bMusic.addEventListener('click', function(e){
+    e.stopPropagation();
+    if (musicWanted){ stopMusic(); bMusic.classList.add('off'); }
+    else { if (startMusic()) bMusic.classList.remove('off'); }
+  });
+
+  bDance.addEventListener('click', function(e){
+    e.stopPropagation();
+    setDancing(!dancing);
+  });
+
+  function onStageTap(e){
+    e.preventDefault();
+    setDancing(!dancing);
+  }
+  if (window.PointerEvent){
+    canvas.addEventListener('pointerdown', onStageTap);
+  } else {
+    canvas.addEventListener('touchstart', onStageTap, { passive: false });
+    canvas.addEventListener('mousedown', onStageTap);
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function(){ setTimeout(resize, 120); });
+
+  resize();
+  bDance.classList.add('off');
+  bMusic.classList.add('off');
+
+  // screenshot hook: ?dance=1 starts the show without needing a tap
+  if (location.search.indexOf('dance') >= 0) setDancing(true);
+
+  function nowSec(){ return (performance.now() - t0) / 1000; }
+
+  function draw(t){
+    var beat = t * BPM / 60;
+
+    drawSky(t);
+    drawBackdrop(t);
+    drawSpotlights(t);
+    drawStageFloor();
+    drawGirl(W / 2, L.stageFloor, t, dancing, beat);
+    drawCrowd(t, dancing, beat);
+    drawCurtains();
+
+    if (dancing){
+      if (t - lastHeart > 0.55){ spawnHeart(); lastHeart = t; }
+      if (Math.random() < 0.30) spawnSpark();
+    } else if (Math.random() < 0.06){
+      spawnSpark();
+    }
+    drawParts();
+  }
+
+  function frame(){
+    draw(nowSec());
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
